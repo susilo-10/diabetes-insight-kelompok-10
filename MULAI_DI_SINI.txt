@@ -1,0 +1,21 @@
+DIABETES INSIGHT — KELOMPOK 10
+
+CARA MENJALANKAN (WINDOWS):
+1. Pastikan Python 3.10 atau 3.11 sudah terpasang.
+2. Buka folder proyek ini di VS Code.
+3. Buka terminal pada folder ini.
+4. Jalankan:
+   python -m venv .venv
+   .venv\\Scripts\\activate
+   pip install -r requirements.txt
+   streamlit run app.py
+5. Buka alamat lokal yang muncul, biasanya http://localhost:8501.
+
+UNTUK HOSTING STREAMLIT COMMUNITY CLOUD:
+- Upload seluruh isi folder proyek ke satu repository GitHub.
+- Main file path: app.py
+- Jangan pindahkan file CSV dari folder data/.
+
+Isi folder referensi/ adalah notebook dan catatan awal yang digunakan sebagai
+bahan penyusunan aplikasi. Aplikasi berjalan menggunakan app.py, ml_engine.py,
+requirements.txt, dan dataset pada folder data/.

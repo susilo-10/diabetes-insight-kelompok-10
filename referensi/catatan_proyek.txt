@@ -1,0 +1,773 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
+from pathlib import Path
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.metrics import (
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    classification_report,
+    confusion_matrix,
+)
+
+# =========================================================
+# APP CONFIG & DATA DEFINITIONS
+# =========================================================
+st.set_page_config(
+    page_title="Diabetes Insight | Kelompok 10",
+    page_icon="🧬",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+APP_DIR = Path(__file__).resolve().parent
+DATA_PATH = APP_DIR / "data" / "diabetes_012_health_indicators_BRFSS2021.csv"
+TARGET = "Diabetes_012"
+CLASS_NAMES = {0: "Tidak Diabetes", 1: "Prediabetes", 2: "Diabetes"}
+CLASS_COLORS = {
+    "Tidak Diabetes": "#20C997",
+    "Prediabetes": "#FFB547",
+    "Diabetes": "#FF647C",
+}
+PALETTE = ["#675BFF", "#28C7D8", "#FF6B8A", "#FFB547", "#20C997"]
+
+FEATURES = [
+    "HighBP", "HighChol", "CholCheck", "BMI", "Smoker", "Stroke",
+    "HeartDiseaseorAttack", "PhysActivity", "Fruits", "Veggies",
+    "HvyAlcoholConsump", "AnyHealthcare", "NoDocbcCost", "GenHlth",
+    "MentHlth", "PhysHlth", "DiffWalk", "Sex", "Age", "Education", "Income",
+]
+
+LABELS = {
+    "HighBP": "Tekanan darah tinggi",
+    "HighChol": "Kolesterol tinggi",
+    "CholCheck": "Pemeriksaan kolesterol",
+    "BMI": "Indeks massa tubuh (BMI)",
+    "Smoker": "Riwayat merokok",
+    "Stroke": "Riwayat stroke",
+    "HeartDiseaseorAttack": "Penyakit jantung / serangan jantung",
+    "PhysActivity": "Aktivitas fisik",
+    "Fruits": "Konsumsi buah",
+    "Veggies": "Konsumsi sayur",
+    "HvyAlcoholConsump": "Konsumsi alkohol berat",
+    "AnyHealthcare": "Akses layanan kesehatan",
+    "NoDocbcCost": "Tidak berobat karena biaya",
+    "GenHlth": "Kondisi kesehatan umum",
+    "MentHlth": "Hari kesehatan mental kurang baik",
+    "PhysHlth": "Hari kesehatan fisik kurang baik",
+    "DiffWalk": "Kesulitan berjalan",
+    "Sex": "Jenis kelamin (kode dataset)",
+    "Age": "Kelompok usia (1–13)",
+    "Education": "Tingkat pendidikan (1–6)",
+    "Income": "Kelompok pendapatan (1–8)",
+}
+
+MEMBERS = [
+    ("Dwinov Jingles Arroyo Girsang", "241011402977"),
+    ("Muhammad Susilo", "241011400410"),
+    ("Wigananda Pramudhita", "241011400416"),
+]
+
+# =========================================================
+# VISUAL SYSTEM — vivid indigo / cyan / coral dashboard
+# =========================================================
+st.markdown(
+    """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+:root {
+  --ink:#202448; --muted:#777D9B; --line:#E8EAF5; --paper:#F5F6FC;
+  --navy:#171A3A; --indigo:#675BFF; --cyan:#28C7D8; --coral:#FF6B8A;
+  --amber:#FFB547; --mint:#20C997;
+}
+html, body, [class*="css"] { font-family:'DM Sans',sans-serif; }
+.stApp { background:radial-gradient(circle at 88% 0%, #EAE8FF 0, transparent 25%), var(--paper); color:var(--ink); }
+.block-container { max-width:1540px; padding-top:1.35rem; padding-bottom:3rem; }
+[data-testid="stHeader"] { background:rgba(245,246,252,.82); }
+[data-testid="stSidebar"] { background:linear-gradient(165deg,#171A3A 0%,#222653 55%,#263B67 100%); border-right:1px solid rgba(255,255,255,.08); }
+[data-testid="stSidebar"] * { color:#F7F7FF; }
+[data-testid="stSidebar"] hr { border-color:rgba(255,255,255,.13); }
+[data-testid="stSidebar"] [data-testid="stRadio"] > label { color:#AEB5DC!important; font-size:.70rem; letter-spacing:1.7px; font-weight:800; text-transform:uppercase; }
+[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] { gap:7px; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label { padding:10px 12px; border-radius:12px; border:1px solid transparent; transition:all .18s ease; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background:rgba(255,255,255,.09); border-color:rgba(255,255,255,.08); }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) { background:linear-gradient(100deg,rgba(103,91,255,.35),rgba(40,199,216,.14)); border:1px solid rgba(143,151,255,.34); }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color:#AEB5D4; }
+.sidebar-brand { display:flex; align-items:center; gap:12px; padding:7px 2px 16px; }
+.sidebar-logo { width:48px; height:48px; border-radius:16px; display:flex; align-items:center; justify-content:center; font-size:25px; background:linear-gradient(135deg,#7B6CFF,#24C9D7); box-shadow:0 10px 28px rgba(75,91,255,.35); }
+.sidebar-name { font-family:'Space Grotesk',sans-serif; font-size:1.08rem; font-weight:700; line-height:1.1; }
+.sidebar-tag { margin-top:5px; color:#AAB2D6; font-size:.62rem; font-weight:800; letter-spacing:1.6px; }
+.sidebar-chip { padding:11px 12px; border-radius:12px; background:rgba(255,255,255,.075); border:1px solid rgba(255,255,255,.09); font-size:.77rem; color:#E4E7FF; line-height:1.6; }
+.topline { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 15px; }
+.eyebrow { font-size:.70rem; color:#777D9B; font-weight:800; letter-spacing:1.8px; text-transform:uppercase; }
+.live-pill { padding:6px 11px; border-radius:20px; background:#E6FBF5; color:#0C9A76; font-weight:800; font-size:.70rem; letter-spacing:.5px; border:1px solid #C9F3E6; }
+.hero { position:relative; overflow:hidden; border-radius:26px; padding:34px 38px; color:white; background:linear-gradient(112deg,#25245B 0%,#584DE0 52%,#14ABC0 120%); box-shadow:0 18px 48px rgba(57,58,139,.22); margin-bottom:21px; }
+.hero:before { content:''; position:absolute; width:390px; height:390px; right:-125px; top:-225px; border-radius:50%; border:1px solid rgba(255,255,255,.23); box-shadow:0 0 0 28px rgba(255,255,255,.045),0 0 0 62px rgba(255,255,255,.035),0 0 0 98px rgba(255,255,255,.025); }
+.hero:after { content:'✳'; position:absolute; right:8%; bottom:-42px; font-size:180px; color:rgba(255,255,255,.075); transform:rotate(-15deg); }
+.hero-kicker { color:#BDEFF5; font-weight:800; letter-spacing:2px; font-size:.69rem; text-transform:uppercase; }
+.hero h1 { color:#fff!important; font-family:'Space Grotesk',sans-serif; font-size:clamp(2rem,4vw,3.15rem); line-height:1.08; margin:12px 0 12px; letter-spacing:-1.2px; }
+.hero p { color:#E7E8FF!important; max-width:760px; margin:0; font-size:.98rem; line-height:1.72; }
+.hero-tags { display:flex; flex-wrap:wrap; gap:8px; margin-top:20px; }
+.hero-tags span { padding:7px 11px; border:1px solid rgba(255,255,255,.22); background:rgba(255,255,255,.12); border-radius:30px; font-size:.70rem; font-weight:700; color:#F5F6FF; }
+.page-title { font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:1.85rem; color:#202448; margin:0; letter-spacing:-.6px; }
+.page-desc { color:#8186A0; font-size:.91rem; margin:4px 0 20px; }
+.section-kicker { color:#7268E9; font-size:.69rem; font-weight:800; letter-spacing:1.65px; text-transform:uppercase; margin:7px 0 10px; }
+.metric-card { position:relative; overflow:hidden; background:#fff; border:1px solid #E9EAF5; border-radius:18px; padding:16px 17px 15px; min-height:119px; box-shadow:0 7px 22px rgba(37,43,91,.055); }
+.metric-card:after { content:''; position:absolute; width:80px; height:80px; border-radius:50%; right:-25px; top:-34px; background:var(--tint); opacity:.65; }
+.metric-top { display:flex; align-items:center; justify-content:space-between; position:relative; z-index:1; }
+.metric-label { color:#8186A0; font-size:.76rem; font-weight:700; }
+.metric-icon { width:31px; height:31px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:var(--accent); background:var(--tint); font-size:1rem; }
+.metric-value { margin-top:9px; color:#25284D; font-family:'Space Grotesk',sans-serif; font-size:1.7rem; font-weight:700; position:relative; z-index:1; }
+.metric-foot { color:#9297AC; font-size:.68rem; margin-top:1px; position:relative; z-index:1; }
+.surface { background:#fff; border:1px solid #E9EAF5; border-radius:19px; padding:17px 18px; box-shadow:0 7px 22px rgba(37,43,91,.045); }
+.surface-title { color:#282B50; font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:1.02rem; margin-bottom:2px; }
+.surface-sub { color:#9297AC; font-size:.76rem; margin-bottom:11px; }
+.feature-tile { background:linear-gradient(150deg,#fff 0%,#F9F9FF 100%); border:1px solid #E9EAF5; border-radius:17px; padding:17px; min-height:132px; box-shadow:0 7px 20px rgba(37,43,91,.04); }
+.feature-icon { font-size:1.4rem; margin-bottom:10px; }
+.feature-title { color:#30345B; font-weight:800; font-size:.90rem; margin-bottom:5px; }
+.feature-copy { color:#8389A2; font-size:.77rem; line-height:1.55; }
+.member-card { background:#fff; border:1px solid #E9EAF5; border-top:3px solid var(--accent); border-radius:15px; padding:15px; min-height:92px; box-shadow:0 6px 18px rgba(37,43,91,.04); }
+.member-name { font-size:.83rem; color:#34375D; font-weight:800; line-height:1.4; }
+.member-nim { color:#9297AC; font-size:.72rem; margin-top:7px; }
+.result-banner { padding:17px 20px; border-radius:17px; background:linear-gradient(105deg,#25245B,#675BFF); color:#fff; }
+.result-banner strong { font-family:'Space Grotesk',sans-serif; font-size:1.15rem; }
+.result-banner span { display:block; color:#E4E4FF; font-size:.82rem; margin-top:5px; }
+.footer { text-align:center; margin-top:36px; padding:18px 0 4px; border-top:1px solid #E5E7F2; color:#A0A4B8; font-size:.72rem; letter-spacing:.35px; }
+div[data-testid="stMetric"] { background:#fff; border:1px solid #E9EAF5; border-radius:16px; padding:14px 16px; box-shadow:0 6px 18px rgba(37,43,91,.04); }
+div[data-testid="stMetricLabel"] { color:#8186A0; font-weight:700; }
+div[data-testid="stMetricValue"] { color:#25284D; font-family:'Space Grotesk',sans-serif; font-weight:700; }
+div.stButton>button, div.stDownloadButton>button, div[data-testid="stFormSubmitButton"] button { border-radius:11px; min-height:2.7rem; font-weight:800; transition:all .18s ease; }
+div.stButton>button[kind="primary"], div[data-testid="stFormSubmitButton"] button[kind="primary"] { background:linear-gradient(100deg,#675BFF,#28BFD0); color:white; border:0; box-shadow:0 7px 17px rgba(103,91,255,.18); }
+div.stButton>button[kind="primary"]:hover, div[data-testid="stFormSubmitButton"] button[kind="primary"]:hover { filter:brightness(1.05); box-shadow:0 10px 22px rgba(103,91,255,.26); }
+.stTabs [data-baseweb="tab"] { font-weight:800; color:#8186A0; }
+.stTabs [aria-selected="true"] { color:#675BFF!important; }
+div[data-testid="stDataFrame"] { border-radius:14px; overflow:hidden; border:1px solid #E9EAF5; background:#fff; }
+div[data-testid="stPlotlyChart"] { border-radius:16px; overflow:hidden; border:1px solid #E9EAF5; background:#fff; box-shadow:0 7px 22px rgba(37,43,91,.045); padding:7px 6px 2px; }
+div[data-testid="stExpander"] { background:white; border:1px solid #E8EAF5; border-radius:14px; }
+div[data-testid="stAlert"] { border-radius:12px; }
+hr { border-color:#E7E9F3; }
+@media (max-width: 760px) { .hero {padding:25px 22px;} .hero h1 {font-size:2rem;} .block-container {padding-left:1rem;padding-right:1rem;} }
+</style>
+""",
+    unsafe_allow_html=True,
+)
+
+# =========================================================
+# DATA + MODEL FUNCTIONS
+# =========================================================
+@st.cache_data(show_spinner="Memuat dataset Diabetes Health Indicators...")
+def load_data():
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(
+            "CSV tidak ditemukan. Letakkan file di folder data/ dengan nama "
+            "diabetes_012_health_indicators_BRFSS2021.csv."
+        )
+    data = pd.read_csv(DATA_PATH)
+    required = FEATURES + [TARGET]
+    missing = [column for column in required if column not in data.columns]
+    if missing:
+        raise ValueError("Kolom berikut tidak ditemukan: " + ", ".join(missing))
+    data[TARGET] = data[TARGET].astype(int)
+    return data
+
+
+@st.cache_resource(show_spinner=False)
+def train_models(sample_size, test_size, random_state, knn_neighbors):
+    data = load_data()
+    work = data
+    if len(work) > sample_size:
+        work, _ = train_test_split(
+            work,
+            train_size=sample_size,
+            random_state=random_state,
+            stratify=work[TARGET],
+        )
+
+    X, y = work[FEATURES], work[TARGET]
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=test_size,
+        random_state=random_state,
+        stratify=y,
+    )
+
+    models = {
+        "Logistic Regression": Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                ("model", LogisticRegression(max_iter=1500, class_weight="balanced")),
+            ]
+        ),
+        "K-Nearest Neighbors": Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                ("model", KNeighborsClassifier(n_neighbors=knn_neighbors, weights="distance", n_jobs=-1)),
+            ]
+        ),
+        "Decision Tree": DecisionTreeClassifier(
+            max_depth=14,
+            min_samples_leaf=8,
+            class_weight="balanced",
+            random_state=random_state,
+        ),
+    }
+
+    fitted, rows, predictions = {}, [], {}
+    for name, model in models.items():
+        model.fit(X_train, y_train)
+        predicted = model.predict(X_test)
+        fitted[name] = model
+        predictions[name] = predicted
+        rows.append(
+            {
+                "Model": name,
+                "Accuracy": accuracy_score(y_test, predicted),
+                "Precision (weighted)": precision_score(y_test, predicted, average="weighted", zero_division=0),
+                "Recall (weighted)": recall_score(y_test, predicted, average="weighted", zero_division=0),
+                "F1-score (weighted)": f1_score(y_test, predicted, average="weighted", zero_division=0),
+                "F1-score (macro)": f1_score(y_test, predicted, average="macro", zero_division=0),
+            }
+        )
+    return fitted, pd.DataFrame(rows), X_test, y_test, predictions
+
+
+def page_heading(title, subtitle):
+    st.markdown(
+        f'<div class="page-title">{title}</div><div class="page-desc">{subtitle}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def section_label(text):
+    st.markdown(f'<div class="section-kicker">{text}</div>', unsafe_allow_html=True)
+
+
+def metric_tile(label, value, icon, accent, tint, foot=""):
+    st.markdown(
+        f'''<div class="metric-card" style="--accent:{accent};--tint:{tint};">
+        <div class="metric-top"><div class="metric-label">{label}</div>
+        <div class="metric-icon">{icon}</div></div>
+        <div class="metric-value">{value}</div><div class="metric-foot">{foot}</div></div>''',
+        unsafe_allow_html=True,
+    )
+
+
+def surface_title(title, subtitle=""):
+    st.markdown(
+        f'<div class="surface-title">{title}</div><div class="surface-sub">{subtitle}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def style_chart(fig, height=370):
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        margin=dict(l=14, r=14, t=54, b=16),
+        font=dict(family="DM Sans, sans-serif", color="#565B7A", size=12),
+        paper_bgcolor="rgba(255,255,255,0)",
+        plot_bgcolor="rgba(255,255,255,0)",
+        title=dict(font=dict(family="Space Grotesk, sans-serif", size=15, color="#30345B")),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    fig.update_xaxes(showgrid=False, zeroline=False)
+    fig.update_yaxes(gridcolor="#EEF0F7", zeroline=False)
+    return fig
+
+
+# =========================================================
+# SIDEBAR NAVIGATION
+# =========================================================
+with st.sidebar:
+    st.markdown(
+        """
+        <div class="sidebar-brand">
+          <div class="sidebar-logo">🧬</div>
+          <div><div class="sidebar-name">Diabetes Insight</div>
+          <div class="sidebar-tag">HEALTH ANALYTICS · GROUP 10</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.divider()
+    st.markdown("<div style='color:#AEB5DC;font-size:.68rem;font-weight:800;letter-spacing:1.6px;margin:2px 0 8px;'>WORKSPACE MENU</div>", unsafe_allow_html=True)
+    page = st.radio(
+        "Navigasi",
+        [
+            "🏠  Overview",
+            "📊  Data Insights",
+            "🧭  Explore Dataset",
+            "🤖  Model Studio",
+            "🔎  Prediction Lab",
+        ],
+        label_visibility="collapsed",
+        key="main_navigation",
+    )
+    st.divider()
+    st.markdown(
+        """
+        <div class="sidebar-chip">
+          <b style="color:#fff;">DATA SOURCE</b><br>
+          Diabetes Health Indicators<br>
+          <span style="color:#AEB5D4;">BRFSS 2021 · 22 variables</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.write("")
+    st.caption("Project Machine Learning · Kelompok 10")
+    st.caption("Educational use only")
+
+try:
+    df = load_data()
+except (FileNotFoundError, ValueError, pd.errors.ParserError) as error:
+    st.error("Dataset belum dapat dimuat")
+    st.warning(str(error))
+    st.code(
+        "diabetes_insight_dashboard/\n"
+        "├── app.py\n"
+        "├── requirements.txt\n"
+        "└── data/\n"
+        "    └── diabetes_012_health_indicators_BRFSS2021.csv",
+        language="text",
+    )
+    st.stop()
+
+counts = df[TARGET].value_counts().sort_index()
+no_diabetes = int(counts.get(0, 0))
+prediabetes = int(counts.get(1, 0))
+diabetes = int(counts.get(2, 0))
+missing_total = int(df.isna().sum().sum())
+duplicate_total = int(df.duplicated().sum())
+
+st.markdown(
+    f"""
+    <div class="topline">
+      <div class="eyebrow">DIABETES HEALTH INDICATORS / BRFSS 2021</div>
+      <div class="live-pill">● DATA LOADED &nbsp; {len(df):,} ROWS</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# =========================================================
+# OVERVIEW
+# =========================================================
+if page == "🏠  Overview":
+    st.markdown(
+        """
+        <div class="hero">
+          <div class="hero-kicker">WELCOME TO YOUR HEALTH DATA WORKSPACE</div>
+          <h1>Explore the signals.<br>Understand the patterns.</h1>
+          <p>Selamat datang di <b>Diabetes Insight</b> — ruang analisis interaktif untuk
+          mengeksplorasi indikator kesehatan, membandingkan algoritma Machine Learning,
+          dan mencoba simulasi prediksi kategori diabetes dari dataset BRFSS 2021.</p>
+          <div class="hero-tags"><span>✦ DATA EXPLORATION</span><span>✦ MACHINE LEARNING</span><span>✦ PREDICTION</span></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    section_label("DATA AT A GLANCE")
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        metric_tile("Total responden", f"{len(df):,}", "👥", "#675BFF", "#EFEDFF", "Baris pada dataset")
+    with k2:
+        metric_tile("Tidak diabetes", f"{no_diabetes:,}", "✦", "#20C997", "#E5FBF4", "Kategori target 0")
+    with k3:
+        metric_tile("Prediabetes", f"{prediabetes:,}", "◈", "#F3A62C", "#FFF5E3", "Kategori target 1")
+    with k4:
+        metric_tile("Diabetes", f"{diabetes:,}", "♥", "#FF647C", "#FFEAF0", "Kategori target 2")
+
+    st.write("")
+    left, right = st.columns([1.28, 1])
+    with left:
+        surface_title("Population snapshot", "Perbandingan jumlah responden berdasarkan kategori target")
+        chart_data = pd.DataFrame({
+            "Kategori": [CLASS_NAMES[i] for i in [0, 1, 2]],
+            "Jumlah": [no_diabetes, prediabetes, diabetes],
+        })
+        fig = px.bar(
+            chart_data,
+            x="Kategori",
+            y="Jumlah",
+            color="Kategori",
+            color_discrete_map=CLASS_COLORS,
+            text="Jumlah",
+        )
+        fig.update_traces(texttemplate="%{text:,.0f}", textposition="outside", cliponaxis=False, marker_line_width=0)
+        fig.update_layout(showlegend=False, xaxis_title="", yaxis_title="Jumlah responden")
+        st.plotly_chart(style_chart(fig, 350), use_container_width=True, config={"displayModeBar": False})
+    with right:
+        surface_title("Target composition", "Proporsi setiap kelas pada kolom Diabetes_012")
+        fig = go.Figure(
+            data=[
+                go.Pie(
+                    labels=[CLASS_NAMES[i] for i in [0, 1, 2]],
+                    values=[no_diabetes, prediabetes, diabetes],
+                    hole=0.68,
+                    marker=dict(colors=[CLASS_COLORS[CLASS_NAMES[i]] for i in [0, 1, 2]], line=dict(color="#FFFFFF", width=4)),
+                    textinfo="percent",
+                    textposition="outside",
+                    sort=False,
+                )
+            ]
+        )
+        fig.add_annotation(text=f"{len(df):,}<br><span style='font-size:11px'>RESPONDEN</span>", x=0.5, y=0.5, showarrow=False, font=dict(size=22, color="#292D55", family="Space Grotesk"))
+        fig.update_layout(showlegend=True, legend=dict(orientation="h", y=-0.08, x=0.5, xanchor="center"))
+        st.plotly_chart(style_chart(fig, 350), use_container_width=True, config={"displayModeBar": False})
+
+    section_label("EXPLORE YOUR WORKSPACE")
+    f1, f2, f3 = st.columns(3)
+    with f1:
+        st.markdown('<div class="feature-tile"><div class="feature-icon">📊</div><div class="feature-title">Data Insights</div><div class="feature-copy">Lihat ringkasan, komposisi kelas, dan kualitas data dalam satu tampilan.</div></div>', unsafe_allow_html=True)
+    with f2:
+        st.markdown('<div class="feature-tile"><div class="feature-icon">🧭</div><div class="feature-title">Explore Dataset</div><div class="feature-copy">Telusuri tabel, statistik, distribusi fitur, dan korelasi antarvariabel.</div></div>', unsafe_allow_html=True)
+    with f3:
+        st.markdown('<div class="feature-tile"><div class="feature-icon">🤖</div><div class="feature-title">Model & Prediction Lab</div><div class="feature-copy">Latih tiga algoritma dan coba prediksi dari indikator yang kamu masukkan.</div></div>', unsafe_allow_html=True)
+
+    section_label("THE TEAM BEHIND THE PROJECT")
+    member_cols = st.columns(3)
+    member_accents = ["#675BFF", "#28C7D8", "#FF6B8A"]
+    for col, (name, nim), accent in zip(member_cols, MEMBERS, member_accents):
+        with col:
+            st.markdown(
+                f'<div class="member-card" style="--accent:{accent};"><div class="member-name">{name}</div><div class="member-nim">NIM · {nim}</div></div>',
+                unsafe_allow_html=True,
+            )
+    st.caption("Catatan: aplikasi ini dibuat untuk pembelajaran. Hasil prediksi bukan diagnosis medis.")
+
+# =========================================================
+# DATA INSIGHTS
+# =========================================================
+elif page == "📊  Data Insights":
+    page_heading("Data Insights", "Ringkasan kualitas dan komposisi dataset Diabetes Health Indicators.")
+    a, b, c, d = st.columns(4)
+    with a:
+        metric_tile("Total rows", f"{len(df):,}", "▦", "#675BFF", "#EFEDFF", "Jumlah observasi")
+    with b:
+        metric_tile("Features", f"{len(FEATURES)}", "⌘", "#28BFD0", "#E4FAFC", "Atribut input")
+    with c:
+        metric_tile("Missing values", f"{missing_total:,}", "◌", "#20C997", "#E5FBF4", "Nilai kosong")
+    with d:
+        metric_tile("Duplicates", f"{duplicate_total:,}", "⧉", "#FF9D4D", "#FFF1E5", "Baris duplikat terdeteksi")
+
+    st.write("")
+    chart_left, chart_right = st.columns([1.1, 1])
+    with chart_left:
+        surface_title("Class distribution", "Jumlah data untuk masing-masing kategori Diabetes_012")
+        bar_df = pd.DataFrame({"Kategori": [CLASS_NAMES[i] for i in [0, 1, 2]], "Jumlah": [no_diabetes, prediabetes, diabetes]})
+        fig = px.bar(bar_df, x="Kategori", y="Jumlah", color="Kategori", color_discrete_map=CLASS_COLORS, text="Jumlah")
+        fig.update_traces(texttemplate="%{text:,.0f}", textposition="outside", cliponaxis=False)
+        fig.update_layout(showlegend=False, xaxis_title="", yaxis_title="Jumlah")
+        st.plotly_chart(style_chart(fig, 355), use_container_width=True, config={"displayModeBar": False})
+    with chart_right:
+        surface_title("Dataset quality", "Pemeriksaan awal tanpa mengubah data sumber")
+        quality_df = pd.DataFrame({"Jenis": ["Missing values", "Duplicate rows"], "Jumlah": [missing_total, duplicate_total]})
+        fig = px.bar(quality_df, x="Jumlah", y="Jenis", orientation="h", text="Jumlah", color="Jenis", color_discrete_sequence=["#28C7D8", "#FFB547"])
+        fig.update_traces(textposition="outside", cliponaxis=False)
+        fig.update_layout(showlegend=False, xaxis_title="Jumlah", yaxis_title="")
+        st.plotly_chart(style_chart(fig, 355), use_container_width=True, config={"displayModeBar": False})
+
+    section_label("TARGET DEFINITION")
+    x1, x2, x3 = st.columns(3)
+    x1.info("**0 · Tidak Diabetes**\n\nKategori target bernilai 0.")
+    x2.warning("**1 · Prediabetes**\n\nKategori target bernilai 1.")
+    x3.error("**2 · Diabetes**\n\nKategori target bernilai 2.")
+    st.caption("Baris duplikat ditampilkan sebagai informasi kualitas data dan tidak dihapus otomatis.")
+
+# =========================================================
+# EXPLORE DATASET
+# =========================================================
+elif page == "🧭  Explore Dataset":
+    page_heading("Explore Dataset", "Telusuri isi tabel, distribusi variabel, dan pola korelasi.")
+    tab_data, tab_dist, tab_corr, tab_download = st.tabs(["▤  Data table", "◒  Feature distribution", "⌁  Correlation map", "⇩  Export"])
+
+    with tab_data:
+        filter_left, filter_right = st.columns([1, 1])
+        with filter_left:
+            selected_classes = st.multiselect(
+                "Filter kategori target",
+                options=[0, 1, 2],
+                default=[0, 1, 2],
+                format_func=lambda value: f"{value} · {CLASS_NAMES[value]}",
+            )
+        with filter_right:
+            row_limit = st.selectbox("Jumlah baris pratinjau", [25, 50, 100, 250, 500], index=2)
+        filtered_df = df[df[TARGET].isin(selected_classes)] if selected_classes else df.iloc[0:0]
+        st.caption(f"Menampilkan {min(row_limit, len(filtered_df)):,} dari {len(filtered_df):,} baris yang sesuai filter.")
+        st.dataframe(filtered_df.head(row_limit), use_container_width=True, height=440, hide_index=True)
+        st.markdown("#### Descriptive statistics")
+        st.dataframe(filtered_df.describe().T, use_container_width=True, height=360)
+
+    with tab_dist:
+        selected_feature = st.selectbox(
+            "Pilih indikator",
+            [TARGET] + FEATURES,
+            format_func=lambda value: "Kategori Diabetes (target)" if value == TARGET else LABELS.get(value, value),
+        )
+        if selected_feature == TARGET:
+            feature_series = df[TARGET].map(CLASS_NAMES).value_counts().reindex([CLASS_NAMES[i] for i in [0, 1, 2]]).fillna(0).reset_index()
+            feature_series.columns = ["Nilai", "Jumlah"]
+            fig = px.bar(feature_series, x="Nilai", y="Jumlah", color="Nilai", color_discrete_map=CLASS_COLORS, text="Jumlah")
+            fig.update_layout(showlegend=False, xaxis_title="", yaxis_title="Jumlah responden")
+        elif selected_feature in ["BMI", "MentHlth", "PhysHlth"]:
+            fig = px.histogram(df, x=selected_feature, nbins=35, color_discrete_sequence=["#675BFF"], title=f"Distribusi {LABELS[selected_feature]}")
+            fig.update_layout(xaxis_title=LABELS[selected_feature], yaxis_title="Frekuensi")
+        else:
+            dist = df[selected_feature].value_counts().sort_index().reset_index()
+            dist.columns = ["Nilai", "Jumlah"]
+            fig = px.bar(dist, x="Nilai", y="Jumlah", color="Jumlah", color_continuous_scale=[[0, "#28C7D8"], [1, "#675BFF"]], text="Jumlah")
+            fig.update_layout(coloraxis_showscale=False, xaxis_title="Kode nilai", yaxis_title="Jumlah responden")
+        fig.update_traces(textposition="outside", cliponaxis=False)
+        st.plotly_chart(style_chart(fig, 450), use_container_width=True, config={"displayModeBar": False})
+        st.caption("Distribusi menggambarkan sebaran nilai pada dataset, bukan hubungan sebab-akibat.")
+
+    with tab_corr:
+        st.markdown("#### Correlation heatmap")
+        corr = df[FEATURES + [TARGET]].corr(numeric_only=True)
+        fig = px.imshow(
+            corr,
+            color_continuous_scale=[[0, "#F56B83"], [0.5, "#F7F7FC"], [1, "#675BFF"]],
+            zmin=-1,
+            zmax=1,
+            aspect="auto",
+            labels={"color": "Correlation"},
+        )
+        fig.update_layout(height=760, margin=dict(l=10, r=10, t=20, b=10))
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.caption("Nilai korelasi berada pada rentang -1 sampai 1. Korelasi tidak membuktikan sebab-akibat.")
+
+    with tab_download:
+        st.markdown("#### Export dataset")
+        st.write("Unduh salinan dataset yang sedang digunakan oleh dashboard.")
+        st.download_button(
+            "⬇️  Download dataset CSV",
+            data=df.to_csv(index=False).encode("utf-8"),
+            file_name="diabetes_012_health_indicators_BRFSS2021.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+# =========================================================
+# MODEL STUDIO
+# =========================================================
+elif page == "🤖  Model Studio":
+    page_heading("Model Studio", "Eksperimen klasifikasi dan evaluasi performa tiga algoritma.")
+    surface_title("Training configuration", "Tentukan ukuran sampel dan parameter eksperimen sebelum melatih model.")
+    with st.form("training_config_form"):
+        c1, c2, c3, c4 = st.columns(4)
+        sample_size = c1.selectbox("Jumlah sampel", [20000, 30000, 50000, 75000], index=1)
+        test_size = c2.selectbox("Proporsi data uji", [0.2, 0.25, 0.3], index=0, format_func=lambda value: f"{int(value * 100)}%")
+        random_state = c3.number_input("Random state", min_value=1, max_value=9999, value=42, step=1)
+        neighbors = c4.selectbox("Jumlah tetangga KNN", [3, 5, 7, 9, 11], index=2)
+        train_clicked = st.form_submit_button("🚀  Train & Evaluate Models", type="primary", use_container_width=True)
+    st.caption("Data sampel dipilih secara stratified agar proporsi kelas target tetap terjaga. Pembatasan sampel membantu mengendalikan waktu pelatihan KNN.")
+
+    if train_clicked:
+        try:
+            with st.spinner("Melatih Logistic Regression, KNN, dan Decision Tree..."):
+                fitted, results, X_test, y_test, predictions = train_models(
+                    int(sample_size), float(test_size), int(random_state), int(neighbors)
+                )
+            st.session_state["fitted_models"] = fitted
+            st.session_state["model_results"] = results
+            st.session_state["X_test"] = X_test
+            st.session_state["y_test"] = y_test
+            st.session_state["predictions"] = predictions
+            st.session_state["training_config"] = {
+                "sample_size": int(sample_size),
+                "test_size": float(test_size),
+                "random_state": int(random_state),
+                "neighbors": int(neighbors),
+            }
+            st.success("Pelatihan dan evaluasi ketiga model berhasil diselesaikan.")
+        except Exception as error:
+            st.error(f"Proses pelatihan gagal: {error}")
+
+    if "model_results" not in st.session_state:
+        st.info("Belum ada hasil training. Isi konfigurasi di atas lalu tekan **Train & Evaluate Models**.")
+    else:
+        results = st.session_state["model_results"]
+        best = results.sort_values("F1-score (weighted)", ascending=False).iloc[0]
+        section_label("EXPERIMENT SUMMARY")
+        m1, m2, m3 = st.columns(3)
+        with m1:
+            metric_tile("Top model", best["Model"], "🏆", "#675BFF", "#EFEDFF", "Berdasarkan weighted F1")
+        with m2:
+            metric_tile("Best accuracy", f"{best['Accuracy']:.1%}", "◎", "#20C997", "#E5FBF4", "Pada eksperimen aktif")
+        with m3:
+            metric_tile("Best weighted F1", f"{best['F1-score (weighted)']:.3f}", "✦", "#FF9D4D", "#FFF1E5", "Pada eksperimen aktif")
+
+        section_label("MODEL PERFORMANCE")
+        st.dataframe(
+            results.style.format({column: "{:.4f}" for column in results.columns if column != "Model"}),
+            use_container_width=True,
+            hide_index=True,
+        )
+        metric_choice = st.selectbox(
+            "Pilih metrik untuk dibandingkan",
+            ["Accuracy", "Precision (weighted)", "Recall (weighted)", "F1-score (weighted)", "F1-score (macro)"],
+        )
+        fig = px.bar(
+            results,
+            x="Model",
+            y=metric_choice,
+            color="Model",
+            color_discrete_sequence=PALETTE,
+            text=metric_choice,
+        )
+        fig.update_traces(texttemplate="%{text:.3f}", textposition="outside", cliponaxis=False)
+        fig.update_layout(showlegend=False, yaxis_range=[0, 1.08], xaxis_title="", yaxis_title=metric_choice)
+        st.plotly_chart(style_chart(fig, 370), use_container_width=True, config={"displayModeBar": False})
+
+        section_label("MODEL DIAGNOSTICS")
+        selected_model = st.selectbox("Pilih model untuk melihat detail", list(st.session_state["fitted_models"].keys()))
+        class_order = [CLASS_NAMES[i] for i in [0, 1, 2]]
+        matrix = confusion_matrix(
+            st.session_state["y_test"],
+            st.session_state["predictions"][selected_model],
+            labels=[0, 1, 2],
+        )
+        d1, d2 = st.columns([1.15, 1])
+        with d1:
+            fig = px.imshow(
+                matrix,
+                text_auto=True,
+                x=class_order,
+                y=class_order,
+                color_continuous_scale=[[0, "#F0EEFF"], [1, "#675BFF"]],
+                labels={"x": "Prediksi", "y": "Aktual", "color": "Jumlah"},
+            )
+            fig.update_layout(title=f"Confusion matrix · {selected_model}", height=420, margin=dict(l=10, r=10, t=48, b=10))
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        with d2:
+            report = classification_report(
+                st.session_state["y_test"],
+                st.session_state["predictions"][selected_model],
+                labels=[0, 1, 2],
+                target_names=class_order,
+                zero_division=0,
+                output_dict=True,
+            )
+            st.markdown("#### Classification report")
+            st.dataframe(pd.DataFrame(report).T, use_container_width=True, height=420)
+
+        st.download_button(
+            "⬇️  Download hasil evaluasi CSV",
+            data=results.to_csv(index=False).encode("utf-8"),
+            file_name="hasil_evaluasi_model_diabetes.csv",
+            mime="text/csv",
+        )
+
+# =========================================================
+# PREDICTION LAB
+# =========================================================
+elif page == "🔎  Prediction Lab":
+    page_heading("Prediction Lab", "Masukkan indikator kesehatan untuk menjalankan simulasi klasifikasi.")
+    if "fitted_models" not in st.session_state:
+        st.warning("Model belum dilatih pada sesi ini. Buka **Model Studio**, lalu jalankan proses training terlebih dahulu.")
+        st.stop()
+
+    model_name = st.selectbox("Pilih model prediksi", list(st.session_state["fitted_models"].keys()))
+    surface_title("Health indicators input", "Lengkapi 21 atribut berikut. Nilai awal hanya contoh untuk simulasi.")
+    binary_features = [
+        "HighBP", "HighChol", "CholCheck", "Smoker", "Stroke", "HeartDiseaseorAttack",
+        "PhysActivity", "Fruits", "Veggies", "HvyAlcoholConsump", "AnyHealthcare",
+        "NoDocbcCost", "DiffWalk", "Sex",
+    ]
+    with st.form("prediction_form"):
+        values = {}
+        cols = st.columns(3)
+        for index, feature in enumerate(FEATURES):
+            with cols[index % 3]:
+                if feature in binary_features:
+                    values[feature] = st.selectbox(
+                        LABELS[feature],
+                        [0, 1],
+                        index=0,
+                        format_func=lambda value: "Kode 0" if value == 0 else "Kode 1",
+                        key=f"prediction_{feature}",
+                    )
+                elif feature == "BMI":
+                    values[feature] = st.number_input(LABELS[feature], min_value=10.0, max_value=100.0, value=28.0, step=0.5)
+                elif feature in ["MentHlth", "PhysHlth"]:
+                    values[feature] = st.slider(LABELS[feature], min_value=0, max_value=30, value=0)
+                elif feature == "GenHlth":
+                    values[feature] = st.select_slider(LABELS[feature], options=[1, 2, 3, 4, 5], value=3)
+                elif feature == "Age":
+                    values[feature] = st.select_slider(LABELS[feature], options=list(range(1, 14)), value=7)
+                elif feature == "Education":
+                    values[feature] = st.select_slider(LABELS[feature], options=list(range(1, 7)), value=4)
+                elif feature == "Income":
+                    values[feature] = st.select_slider(LABELS[feature], options=list(range(1, 9)), value=5)
+        predict_clicked = st.form_submit_button("🔮  Generate prediction", type="primary", use_container_width=True)
+
+    if predict_clicked:
+        input_row = pd.DataFrame([[values[feature] for feature in FEATURES]], columns=FEATURES)
+        model = st.session_state["fitted_models"][model_name]
+        prediction = int(model.predict(input_row)[0])
+        predicted_label = CLASS_NAMES[prediction]
+        st.write("")
+        section_label("PREDICTION RESULT")
+        st.markdown(
+            f'<div class="result-banner"><strong>Estimated category · {predicted_label}</strong><span>Hasil dari model {model_name} berdasarkan indikator yang dimasukkan.</span></div>',
+            unsafe_allow_html=True,
+        )
+        if hasattr(model, "predict_proba"):
+            probabilities = model.predict_proba(input_row)[0]
+            prob_df = pd.DataFrame(
+                {
+                    "Kategori": [CLASS_NAMES[int(value)] for value in model.classes_],
+                    "Probabilitas": probabilities,
+                }
+            )
+            pred_left, pred_right = st.columns([1, 1.15])
+            with pred_left:
+                fig = go.Figure(
+                    data=[
+                        go.Pie(
+                            labels=prob_df["Kategori"],
+                            values=prob_df["Probabilitas"],
+                            hole=.66,
+                            marker=dict(
+                                colors=[CLASS_COLORS[label] for label in prob_df["Kategori"]],
+                                line=dict(color="#FFFFFF", width=4),
+                            ),
+                            textinfo="percent",
+                        )
+                    ]
+                )
+                fig.add_annotation(text="MODEL<br>CONFIDENCE", x=.5, y=.5, showarrow=False, font=dict(size=13, color="#30345B", family="Space Grotesk"))
+                fig.update_layout(title="Probability distribution", height=350, margin=dict(l=5, r=5, t=48, b=5), showlegend=True, legend=dict(orientation="h", y=-.08))
+                st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+            with pred_right:
+                fig = px.bar(
+                    prob_df,
+                    x="Kategori",
+                    y="Probabilitas",
+                    color="Kategori",
+                    color_discrete_map=CLASS_COLORS,
+                    text="Probabilitas",
+                    range_y=[0, 1.08],
+                )
+                fig.update_traces(texttemplate="%{text:.1%}", textposition="outside", cliponaxis=False)
+                fig.update_layout(title="Probability by class", showlegend=False, xaxis_title="", yaxis_title="Probabilitas")
+                st.plotly_chart(style_chart(fig, 350), use_container_width=True, config={"displayModeBar": False})
+        st.info("Prediksi ini hanya untuk keperluan pembelajaran dan tidak dapat digunakan sebagai diagnosis atau pengganti konsultasi tenaga medis.")
+
+st.markdown(
+    "<div class='footer'>DIABETES INSIGHT · MACHINE LEARNING PROJECT · KELOMPOK 10<br>"
+    "Dataset: Diabetes Health Indicators — BRFSS 2021</div>",
+    unsafe_allow_html=True,
+)
